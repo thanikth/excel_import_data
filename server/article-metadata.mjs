@@ -518,6 +518,19 @@ async function getArticleMetadata(input) {
 }
 
 async function readJsonBody(req) {
+  if (req.body !== undefined) {
+    const body = req.body
+    const serialized = typeof body === 'string' || Buffer.isBuffer(body)
+      ? body
+      : JSON.stringify(body)
+    if (Buffer.byteLength(serialized) > maxRequestBytes) {
+      throw new Error('request-too-large')
+    }
+    return typeof body === 'string' || Buffer.isBuffer(body)
+      ? JSON.parse(body.toString())
+      : body
+  }
+
   const chunks = []
   let totalBytes = 0
   for await (const chunk of req) {
@@ -553,15 +566,25 @@ function sendJson(res, status, body) {
   res.end(data)
 }
 
-function isLocalSameOriginRequest(req) {
+function isSameOriginRequest(req) {
   const host = req.headers.host?.toLowerCase()
   const originHeader = req.headers.origin
-  if (!host || !originHeader || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host)) {
+  if (
+    !host ||
+    !originHeader ||
+    !/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?$/.test(host)
+  ) {
     return false
   }
   try {
     const origin = new URL(originHeader)
-    return ['http:', 'https:'].includes(origin.protocol) && origin.host.toLowerCase() === host
+    if (!['http:', 'https:'].includes(origin.protocol)) return false
+
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host)
+    if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && localHost)) {
+      return false
+    }
+    return new URL(`${origin.protocol}//${host}`).origin === origin.origin
   } catch {
     return false
   }
@@ -572,8 +595,8 @@ export async function handleArticleMetadata(req, res) {
     sendJson(res, 405, { error: 'method-not-allowed' })
     return
   }
-  if (!isLocalSameOriginRequest(req)) {
-    sendJson(res, 403, { error: 'same-origin-localhost-only' })
+  if (!isSameOriginRequest(req)) {
+    sendJson(res, 403, { error: 'same-origin-only' })
     return
   }
 

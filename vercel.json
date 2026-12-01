@@ -1,0 +1,9 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/article-metadata.mjs": {
+      "maxDuration": 60
+    }
+  }
+}

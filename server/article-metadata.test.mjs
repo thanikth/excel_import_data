@@ -147,3 +147,34 @@ test('limits the metadata endpoint to same-origin localhost requests', async () 
     await new Promise((resolve) => server.close(resolve))
   }
 })
+
+test('accepts same-origin HTTPS requests with Vercel-parsed JSON bodies', async () => {
+  const req = {
+    method: 'POST',
+    headers: {
+      host: 'excel-import-data.vercel.app',
+      origin: 'https://excel-import-data.vercel.app',
+    },
+    body: {
+      articles: [{ url: 'http://127.0.0.1/', socialPost: true }],
+    },
+  }
+  const response = {
+    headers: {},
+    writeHead(status, headers) {
+      this.status = status
+      this.headers = headers
+    },
+    end(data) {
+      this.data = data
+    },
+  }
+
+  await handleArticleMetadata(req, response)
+
+  assert.equal(response.status, 200)
+  const result = JSON.parse(response.data)
+  assert.equal(result.results.length, 1)
+  assert.equal(result.results[0].title, '')
+  assert.equal(result.results[0].error, 'ไม่สามารถอ่านข้อความโพสต์ได้')
+})

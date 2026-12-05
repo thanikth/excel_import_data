@@ -854,7 +854,7 @@ function App() {
         targetRow.getCell(TEMPLATE_COLUMNS.publication).value = publication.name
         const articleDateCell = targetRow.getCell(TEMPLATE_COLUMNS.articleDate)
         articleDateCell.value = articleDate ?? ''
-        if (articleDate) articleDateCell.numFmt = 'd mmm yyyy'
+        if (articleDate) articleDateCell.numFmt = '[$-409]d mmm yyyy'
         const articleTitleCell = targetRow.getCell(TEMPLATE_COLUMNS.articleTitle)
         articleTitleCell.value = fitHeadlineToCell(articleTitle, target.sheet)
         articleTitleCell.alignment = { ...articleTitleCell.alignment, wrapText: true }

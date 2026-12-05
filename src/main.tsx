@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type ExcelJS from 'exceljs'
 import './style.css'
 
-type UploadKey = 'source' | 'template' | 'text'
+type UploadKey = 'source' | 'template'
 type Uploads = Record<UploadKey, File | null>
 type Publication = { sequence: number; name: string; url: string }
 type SourceCell = { value: unknown; numFmt: string | undefined }
@@ -43,7 +43,7 @@ type FilePickerWindow = Window & {
   }) => Promise<TemplateFileHandle[]>
 }
 
-const EMPTY_UPLOADS: Uploads = { source: null, template: null, text: null }
+const EMPTY_UPLOADS: Uploads = { source: null, template: null }
 const TEMPLATE_FIRST_DATA_ROW = 5
 const TEMPLATE_COLUMNS = {
   publication: 2,
@@ -623,7 +623,7 @@ function UploadCard({
       >
         {file ? (
           <>
-            <span className="file-icon">{accept.includes('text') ? 'TXT' : 'XLS'}</span>
+            <span className="file-icon">XLS</span>
             <span className="file-name">{file.name}</span>
             <span className="file-size">{(file.size / 1024).toFixed(0)} KB · คลิกเพื่อเปลี่ยนไฟล์</span>
           </>
@@ -631,7 +631,7 @@ function UploadCard({
           <>
             <span className="upload-icon" aria-hidden="true">↑</span>
             <span className="drop-primary">วางไฟล์ที่นี่ หรือ <span>เลือกไฟล์</span></span>
-            <span className="drop-secondary">{accept.includes('text') ? 'รองรับไฟล์ .txt' : 'รองรับไฟล์ .xlsx'}</span>
+            <span className="drop-secondary">รองรับไฟล์ .xlsx</span>
           </>
         )}
       </button>
@@ -644,6 +644,7 @@ function UploadCard({
 
 function App() {
   const [uploads, setUploads] = useState<Uploads>(EMPTY_UPLOADS)
+  const [publicationText, setPublicationText] = useState('')
   const [templateHandle, setTemplateHandle] = useState<TemplateFileHandle | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [error, setError] = useState('')
@@ -652,7 +653,7 @@ function App() {
   const [saveMessage, setSaveMessage] = useState('')
   const sourceInspection = useRef(0)
 
-  const ready = Object.values(uploads).every(Boolean)
+  const ready = Boolean(uploads.source && uploads.template && publicationText.trim())
   const canWriteTemplate = typeof (window as FilePickerWindow).showOpenFilePicker === 'function'
   const missing = useMemo(
     () => preview?.results.filter((result) => !result.matched) ?? [],
@@ -666,13 +667,13 @@ function App() {
   function setFile(key: UploadKey, file: File | null, handle: TemplateFileHandle | null = null) {
     setSaveMessage('')
     const extension = file?.name.split('.').pop()?.toLocaleLowerCase()
-    if (file && ((key !== 'text' && extension !== 'xlsx') || (key === 'text' && extension !== 'txt'))) {
+    if (file && extension !== 'xlsx') {
       setUploads((current) => ({ ...current, [key]: null }))
       if (key === 'template') setTemplateHandle(null)
       if (key === 'source') {
         sourceInspection.current += 1
       }
-      setError(key === 'text' ? 'รองรับไฟล์รายการข่าวนามสกุล .txt เท่านั้น' : 'รองรับไฟล์ Excel นามสกุล .xlsx เท่านั้น')
+      setError('รองรับไฟล์ Excel นามสกุล .xlsx เท่านั้น')
       return
     }
     setUploads((current) => ({ ...current, [key]: file }))
@@ -700,6 +701,13 @@ function App() {
     }
   }
 
+  function updatePublicationText(value: string) {
+    setPublicationText(value)
+    setPreview(null)
+    setSaveMessage('')
+    setError('')
+  }
+
   async function selectTemplateForEditing() {
     const picker = (window as FilePickerWindow).showOpenFilePicker
     if (!picker) return
@@ -720,7 +728,7 @@ function App() {
   }
 
   async function processFiles() {
-    if (!uploads.source || !uploads.template || !uploads.text) return
+    if (!uploads.source || !uploads.template || !publicationText.trim()) return
     setBusy(true)
     setError('')
     setSaveMessage('')
@@ -728,10 +736,9 @@ function App() {
 
     try {
       const { default: ExcelJS } = await import('exceljs')
-      const [sourceBuffer, templateBuffer, text] = await Promise.all([
+      const [sourceBuffer, templateBuffer] = await Promise.all([
         uploads.source.arrayBuffer(),
         uploads.template.arrayBuffer(),
-        uploads.text.text(),
       ])
       const sourceBook = new ExcelJS.Workbook()
       const templateBook = new ExcelJS.Workbook()
@@ -766,9 +773,9 @@ function App() {
         }
       }
 
-      const publications = parsePublications(text)
+      const publications = parsePublications(publicationText)
       if (publications.length === 0) {
-        throw new Error('ไม่พบรายการข่าวในไฟล์ TXT (ตัวอย่าง: 1. ชื่อสำนักข่าว URL หรือ - ชื่อสำนักข่าว URL)')
+        throw new Error('ไม่พบรายการข่าวในช่องข้อความ (ตัวอย่าง: 1. ชื่อสำนักข่าว URL หรือ - ชื่อสำนักข่าว URL)')
       }
       const articleMetadata = await loadArticleMetadata(publications)
 
@@ -825,7 +832,7 @@ function App() {
           sourceG: matchedRecord?.sourceG ?? { value: '', numFmt: undefined },
           articleTitle: metadata?.title ?? '',
           articleDate: metadata?.publishedAt ? excelDate(metadata.publishedAt) : null,
-          metadataError: metadata?.error ?? (publication.url ? 'ไม่พบข้อมูลจากหน้าเว็บ' : 'ไม่มีลิงก์ใน TXT'),
+          metadataError: metadata?.error ?? (publication.url ? 'ไม่พบข้อมูลจากหน้าเว็บ' : 'ไม่มีลิงก์ในรายการข่าว'),
           matched: matchedRecord !== undefined,
         }
       })
@@ -847,9 +854,7 @@ function App() {
         targetRow.getCell(TEMPLATE_COLUMNS.publication).value = publication.name
         const articleDateCell = targetRow.getCell(TEMPLATE_COLUMNS.articleDate)
         articleDateCell.value = articleDate ?? ''
-        if (articleDate && (!articleDateCell.numFmt || articleDateCell.numFmt === 'General')) {
-          articleDateCell.numFmt = 'dd/mm/yyyy'
-        }
+        if (articleDate) articleDateCell.numFmt = 'd mmm yyyy'
         const articleTitleCell = targetRow.getCell(TEMPLATE_COLUMNS.articleTitle)
         articleTitleCell.value = fitHeadlineToCell(articleTitle, target.sheet)
         articleTitleCell.alignment = { ...articleTitleCell.alignment, wrapText: true }
@@ -962,7 +967,7 @@ function App() {
       <section className="workspace">
         <div className="section-heading">
           <div><span className="section-kicker">เริ่มต้นใช้งาน</span><h2>เตรียมไฟล์ของคุณ</h2></div>
-          <span className="required-note"><span>*</span> ต้องอัปโหลดให้ครบทั้ง 3 ไฟล์</span>
+          <span className="required-note"><span>*</span> ต้องเตรียมข้อมูลให้ครบทั้ง 3 ส่วน</span>
         </div>
 
         <div className="upload-grid">
@@ -983,14 +988,24 @@ function App() {
             onChange={(file) => setFile('template', file)}
             onSelectTemplate={canWriteTemplate ? selectTemplateForEditing : undefined}
           />
-          <UploadCard
-            number="03"
-            title="รายการข่าว"
-            description="เทียบเฉพาะชื่อสำนักข่าว ไม่ใช้ URL ในการจับคู่"
-            accept=".txt,text/plain"
-            file={uploads.text}
-            onChange={(file) => setFile('text', file)}
-          />
+          <div className="upload-card publication-card">
+            <div className="upload-card-heading">
+              <span className="step-number">03</span>
+              <div>
+                <h3>รายการข่าว</h3>
+                <p>วางชื่อสำนักข่าวและ URL เพื่อจับคู่ข้อมูล</p>
+              </div>
+            </div>
+            <textarea
+              className="publication-input"
+              aria-label="รายการข่าว"
+              placeholder={'1. eGlobal Travel Media\nhttps://eglobaltravelmedia.com.au/...\n\n2. Travel Daily Media\nhttps://www.traveldailymedia.com/...'}
+              value={publicationText}
+              onChange={(event) => updatePublicationText(event.target.value)}
+              spellCheck={false}
+            />
+            <p className="publication-input-note">ระบบจะเรียงเลขใหม่ต่อเนื่องตามลำดับรายการก่อนลง Excel เช่น 1, 2, 4, 5 → 1, 2, 3, 4</p>
+          </div>
         </div>
 
         <div className="action-row">
